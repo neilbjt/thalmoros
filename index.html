@@ -2,7 +2,7 @@
 <html lang="fr">
 	<head>
 		<meta charset="utf-8" />
-		<meta name="application-version" content="5.7" />
+		<meta name="application-version" content="5.8" />
 		<meta name="referrer" content="no-referrer" />
 		<meta name="robots" content="noindex,nofollow" />
 		<meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -2665,6 +2665,15 @@
 				gap: 6px;
 				flex-wrap: wrap;
 			}
+			/* Avec les six profils de la table, répartir les auteurs sur deux rangées. */
+			.author-options:has(> button:nth-child(7)) {
+				display: grid;
+				grid-template-columns: auto repeat(3, minmax(0, 1fr));
+			}
+			.author-options:has(> button:nth-child(7)) > button:first-child {
+				grid-row: span 2;
+				padding-inline: 14px;
+			}
 			.author-options button {
 				display: inline-flex;
 				align-items: center;
@@ -3262,7 +3271,7 @@
 							</svg>
 						</button>
 						<button id="importBtn" class="mj">Importer</button>
-						<button id="exportBtn">Exporter</button>
+						<button id="exportBtn" class="mj">Exporter</button>
 						<button id="shareBtn">Partager</button>
 					</div>
 					<span id="saveStatus" role="status" aria-live="polite"></span>
@@ -4191,7 +4200,7 @@
 						ids.add(String(a.id));
 					}
 				}
-				for (const e of d.events) {
+				for (const e of [...d.events, ...c.bin]) {
 					if (
 						(e.settings != null && typeof e.settings !== 'object') ||
 						(e.chronicle != null && typeof e.chronicle !== 'object')
@@ -4267,7 +4276,7 @@
 					$('#saveStatus').className = 'status';
 				} catch {
 					$('#saveStatus').className = 'error';
-					$('#saveStatus').textContent = 'Stockage indisponible · exporte le JSON';
+					$('#saveStatus').textContent = 'Stockage indisponible · modifications non enregistrées';
 				}
 			}
 
@@ -6079,7 +6088,7 @@
 						pages = Math.ceil(all.length / 12);
 					const writers = new Set([...profiles().map(id), ...db.events.filter(canSee).map(owner)]);
 					const choices =
-						writers.size <= 6
+						writers.size <= 6 && (innerWidth > 540 || writers.size < 4)
 							? `<div class="author-options">${['', ...writers].map((k) => `<button data-writer="${esc(k)}" class="${k === author ? 'active' : ''}" aria-pressed="${k === author}">${k ? badge(k) + esc(profileName(k)) : 'Tous'}</button>`).join('')}</div>`
 							: `<select id="author"><option value="">Tous les profils</option>` +
 								`${[...writers].map((k) => `<option value="${esc(k)}" ${k === author ? 'selected' : ''}>${esc(profileName(k))}</option>`).join('')}</select>`;
@@ -6533,66 +6542,110 @@
 				redraw();
 			}
 
-			// L’export joueur doit rester utilisable sans contenir les éléments réservés au MJ.
+			// Un export partagé nécessite la vue complète, avec le document privé chargé.
+			function canBackup() {
+				return isMJ() && (!room || (room.ready && keyOK(room.key)));
+			}
+
 			function downloadJSON() {
-				const data = clone(db);
-				if (!isMJ()) {
-					data.categories = data.categories.filter((c) => !privateCat(c));
-					data.events = data.events.filter(canSee).map((e) => {
-						if (e.chronicle?.comments) e.chronicle.comments = comments(e);
-						return e;
-					});
-					data.chronicles.notes = {};
-					data.chronicles.bin = [];
-				}
+				if (!canBackup()) return;
+				const data = { ...db, thalmorosExport: 'mj' };
 				const a = document.createElement('a');
 				a.href = URL.createObjectURL(
 					new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }),
 				);
-				a.download = db.name + (isMJ() ? '-MJ' : '-joueurs') + '.json';
+				a.download = db.name + '-MJ.json';
 				a.click();
 				setTimeout(() => URL.revokeObjectURL(a.href), 3000);
 			}
 			$('#exportBtn').onclick = downloadJSON;
 			$('#importBtn').onclick = () => {
-				if (isMJ()) $('#fileInput').click();
+				if (canBackup()) $('#fileInput').click();
 			};
-			$('#fileInput').onchange = async (e) => {
-				const f = e.target.files[0];
-				if (!f || !isMJ()) return;
-				let before = db;
+			// Les anciennes copies joueur ne portaient leur type que dans le nom du fichier.
+			function readBackup(text, filename) {
+				let data;
 				try {
-					const d = prepare(JSON.parse(await f.text()));
-					if (!isMJ()) return;
-					db = d;
+					data = JSON.parse(text.replace(/^\uFEFF/, ''));
+				} catch {
+					throw Error('Fichier JSON illisible ou incomplet.');
+				}
+				if (!data?.static_data?.year_data) throw Error('Calendrier introuvable dans le fichier.');
+				const legacyPlayer = /-joueurs(?:\s*\(\d+\))?\.json$/i.test(filename);
+				if (data.thalmorosExport === 'players' || (legacyPlayer && !data.thalmorosExport))
+					throw Error('Copie joueur incomplète. Choisis une sauvegarde MJ.');
+				delete data.thalmorosExport;
+
+				// Les dates doivent être lues avec les mois du fichier, puis rendre la main au calendrier actif.
+				const previous = db;
+				try {
+					db = checkTable(data);
 					syncEpoch();
-					db.events.forEach((x) => {
-						eventMode(x);
-						comments(x);
-					});
-					db = before;
-					if (room) checkTable(d);
-					if (
-						!confirm(
-							room
-								? 'Remplacer la campagne de tout le groupe, y compris les secrets et la corbeille ? Exporte une sauvegarde MJ avant cette opération.'
-								: 'Remplacer les données locales par ce calendrier ? Les années auront toutes la même durée et l’année zéro sera exclue.',
-						)
-					)
-						return;
-					db = d;
-					loadError = false;
+					const ids = new Set();
+					for (const event of [...db.events, ...db.chronicles.bin]) {
+						if (ids.has(id(event))) throw Error('Événement en double dans la sauvegarde.');
+						ids.add(id(event));
+						eventMode(event);
+						comments(event);
+					}
+					if (room) pack(db, 1);
+					return db;
+				} finally {
+					db = previous;
+				}
+			}
+
+			$('#fileInput').onchange = async (e) => {
+				const file = e.target.files[0];
+				e.target.value = '';
+				if (!file || !canBackup()) return;
+
+				const before = db, previousDate = cursor, previousView = view;
+				let replacing = false;
+				try {
+					const text = await file.text();
+					if (!canBackup()) return;
+					if (room && (!room.live || room.error || room.busy || room.jobs.length ||
+						room.rev < room.latest.rev || navigator.onLine === false))
+						throw Error('Attends la synchronisation avant de réessayer.');
+					if (db !== before) throw Error('La table a changé. Sélectionne à nouveau le fichier.');
+					const data = readBackup(text, file.name);
+					const question = room
+						? 'Remplacer la campagne du groupe, secrets et corbeille compris ?'
+						: 'Remplacer le calendrier local ?';
+					const summary = file.name + ' · ' + data.events.length +
+						(data.events.length === 1 ? ' événement' : ' événements');
+					if (!confirm(question + '\n' + summary)) return;
+
+					replacing = true;
+					db = data;
+					clearSearch();
 					clearFilters();
 					go(current());
-					save(true);
-					toast(room ? 'Import en cours…' : 'Calendrier importé');
+					if (room) {
+						save(true);
+						toast(room.jobs.length ? 'Import en cours…' : 'Calendrier déjà à jour');
+					} else {
+						// setItem laisse l’ancienne valeur intacte si le quota est atteint.
+						try {
+							localStorage.setItem(KEY, JSON.stringify(db));
+						} catch {
+							throw Error('Stockage local indisponible. Ancienne copie conservée.');
+						}
+						loadError = false;
+						syncStatus('✓ Local · sur cet appareil');
+						toast('Calendrier importé');
+					}
+					undo = null;
 				} catch (ex) {
-					db = before;
-					toast('Import refusé · ' + ex.message);
-				} finally {
-					e.target.value = '';
+					if (replacing && !room?.jobs.length) {
+						db = before;
+						go(previousDate, previousView);
+					}
+					toast('Import refusé · ' + (ex.code === 'size' ? 'Limite de 900 ko dépassée.' : ex.message));
 				}
 			};
+
 			$('#helpBtn').onclick = () => {
 				const group = (title, rows) =>
 					`<tbody><tr><th colspan="2" scope="rowgroup">${title}</th></tr>${rows.map(([term, text]) => `<tr><th scope="row">${term}</th><td>${text}</td></tr>`).join('')}</tbody>`;
@@ -6962,7 +7015,7 @@ service cloud.firestore {
 					d.chronicles.profiles.length
 				)
 					conflict('nom de personnage déjà pris');
-				for (const e of d.events) {
+				for (const e of [...d.events, ...d.chronicles.bin]) {
 					const data = e.data;
 					if (
 						data.conditions?.some(
@@ -7111,7 +7164,9 @@ service cloud.firestore {
 				if (e.code === 'permission-denied')
 					return 'Accès refusé. Vérifie le lien et les règles Firestore.';
 				if (e.code === 'size')
-					return 'Campagne trop volumineuse. Exporte une copie et allège les notes ou la corbeille.';
+					return isMJ()
+						? 'Campagne trop volumineuse. Exporte une copie et allège les notes ou la corbeille.'
+						: 'Campagne trop volumineuse. Préviens le MJ.';
 				if (e.code === 'collision')
 					return (
 						'Conflit sur la même donnée (' + e.message + '). La version en ligne a été conservée.'
@@ -7214,7 +7269,9 @@ service cloud.firestore {
 						changeRole(k);
 						return;
 					}
-					if (!r.error && !r.jobs.length && $('#toast').textContent.startsWith('Envoi'))
+					if (!r.error && !r.jobs.length && $('#toast').textContent === 'Import en cours…')
+						toast('Calendrier importé et synchronisé');
+					else if (!r.error && !r.jobs.length && $('#toast').textContent.startsWith('Envoi'))
 						toast('✓ Synchronisé');
 					if (r.error && !$('#modal').open) problem();
 				}
@@ -7224,11 +7281,14 @@ service cloud.firestore {
 				const r = room;
 				modal(
 					'Modification en attente',
-					`<div>${esc(r.reason)}</div><small>Ta copie reste dans cet onglet. Exporte-la avant de reprendre la version en ligne. Tu pourras recopier ton texte depuis le JSON.</small>` +
-						`<button id="backupMine">Exporter ma copie</button>`,
+					`<div>${esc(r.reason)}</div>` +
+						(canBackup()
+							? '<small>Exporte tes changements avant de reprendre la version en ligne.</small>' +
+								'<button id="backupMine">Exporter ma copie</button>'
+							: '<small>Ferme cette fenêtre pour recopier ton texte avant de reprendre la version en ligne.</small>'),
 					`<button id="cancel">Fermer</button>${r.collision ? '' : '<button id="retry">Réessayer</button>'}<button class="primary" id="discard">Reprendre en ligne</button>`,
 				);
-				$('#backupMine').onclick = downloadJSON;
+				if ($('#backupMine')) $('#backupMine').onclick = downloadJSON;
 				$('#cancel').onclick = close;
 				if ($('#retry'))
 					$('#retry').onclick = () => {
@@ -7466,14 +7526,13 @@ service cloud.firestore {
 					`<div class="tablecard"><strong>${esc(db.name)}</strong>` +
 						`<small>Copie locale · ${db.events.length} événement(s)</small></div> ${hasLast ? '<button id="recent" class="primary">Rejoindre ma dernière table</button>' : ''} ` +
 						`<div>${webSite ? 'Tu as reçu une invitation ? Ouvre le lien complet pour rejoindre le groupe.' : 'Pour jouer à plusieurs, publie le fichier sur GitHub Pages sous le nom index.html. Ouvre le site et importe ta sauvegarde depuis le profil MJ.'}</div> ` +
-						`<small>${isMJ() ? 'Pour créer une table, utilise un projet Firebase dédié avec une base Firestore. Le calendrier actuel sera copié une seule fois.' : 'Le MJ peut ouvrir une nouvelle table depuis le site. Tu peux aussi exporter une copie pour la transmettre.'}</small>`,
-					'<button id="cancel">Fermer</button><button id="copyOut">Exporter</button>' +
+						`<small>${isMJ() ? 'Pour créer une table, utilise un projet Firebase dédié avec une base Firestore. Le calendrier actuel sera copié une seule fois.' : 'Le MJ peut créer une table depuis le site.'}</small>`,
+					'<button id="cancel">Fermer</button>' +
 						(isMJ()
 							? '<button class="primary" id="setup">Créer une table</button>'
 							: '<button id="accessMJ" class="primary">Accès MJ</button>'),
 				);
 				$('#cancel').onclick = close;
-				$('#copyOut').onclick = downloadJSON;
 				if ($('#recent')) $('#recent').onclick = () => location.assign(old);
 				if ($('#accessMJ')) $('#accessMJ').onclick = () => login(sharePanel);
 				if ($('#setup')) $('#setup').onclick = () => setupPanel();

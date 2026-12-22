@@ -2,7 +2,7 @@
 <html lang="fr">
 	<head>
 		<meta charset="utf-8" />
-		<meta name="application-version" content="5.8" />
+		<meta name="application-version" content="6.0" />
 		<meta name="referrer" content="no-referrer" />
 		<meta name="robots" content="noindex,nofollow" />
 		<meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -3182,6 +3182,46 @@
 					width: 100%;
 				}
 			}
+			/* Le sélecteur n’occupe aucune place tant que le MJ garde le second calendrier privé. */
+			#contextBar {
+				display: flex;
+				align-items: stretch;
+				flex: none;
+				padding: 3px;
+				gap: 3px;
+				background: #10111c;
+				border: 1px solid var(--line);
+				border-radius: 11px;
+			}
+			#contextBar button {
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				min-width: 0;
+				min-height: 30px;
+				flex: 1;
+				gap: 5px;
+				padding: 4px 6px;
+				font-size: 13px;
+				background: transparent;
+				border: none;
+				border-radius: 8px;
+				color: var(--muted);
+			}
+			#contextBar button:hover { color: #fff; background: #ffffff0e; }
+			#contextBar button[aria-pressed="true"] { color: #f0ebff; background: #403854; }
+			#contextBar #eraOptions { flex: 0 0 30px; }
+			#otherLabel { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+			#otherLock { width: 14px; height: 14px; flex: none; }
+			dialog:has(#publishEra) { width: min(390px, 96vw); }
+			@media (min-width: 851px) {
+				aside:has(#contextBar:not([hidden])) { gap: clamp(5px, calc(5vh - 29px), 17px); }
+				aside:has(#contextBar:not([hidden])) .camp svg { height: clamp(18px, calc(20vh - 123px), 70px); }
+			}
+			@media (max-width: 850px) {
+				#contextBar { order: 2; flex: 1 1 100%; padding: 2px; }
+				#contextBar button { min-height: 26px; }
+			}
 		</style>
 	</head>
 	<body>
@@ -3206,6 +3246,7 @@
 					</svg>
 					<strong id="worldName"></strong>
 				</div>
+				<div id="contextBar" hidden></div>
 				<section class="camp">
 					<div class="eyebrow">Date du récit</div>
 					<button id="goCurrent" title="Revenir à la date du récit">
@@ -3703,10 +3744,10 @@
 			const yd = () => db.static_data.year_data,
 				months = () => yd().timespans,
 				weeks = () => yd().global_week,
-				hasZero = () => false;
+				hasZero = () => !!db.eraInfo;
 
 			// Une date est un triplet [année, mois, jour]. Les mois commencent à 0, les jours à 1.
-			// Le jour 0 du calcul correspond au premier jour de l’an 1.
+			// Le jour 0 est le premier jour de l’an 1 ou de l’an 0 selon le calendrier.
 			const mod = (a, b) => ((a % b) + b) % b;
 
 			function nextYear(y, dir = 1) {
@@ -3737,7 +3778,7 @@
 			function add(d, n) {
 				return dateAt(ep(d) + n);
 			}
-			const dateText = (d) => (valid(d) ? `${d[2]} ${months()[d[1]].name} ${d[0]}` : 'Date invalide');
+			const dateText = (d) => (valid(d) ? `${d[2]} ${months()[d[1]].name} ${yearText(d[0])}` : 'Date invalide');
 
 			function current() {
 				const d = db.dynamic_data;
@@ -3901,11 +3942,11 @@
 						)
 						.join('')}</select>` +
 					`<input id="${prefix}Year" type="number" min="-9999" max="9999" ` +
-					`value="${d[0]}" aria-label="Année"></div>`
+					`value="${d[0]}" aria-label="Année${esc(inSecond() ? ' ' + db.eraInfo.suffix : '')}"></div>`
 				);
 			}
 			const getDate = (p) => [
-				+$('#' + p + 'Year').value,
+				$('#' + p + 'Year').value === '' ? NaN : +$('#' + p + 'Year').value,
 				+$('#' + p + 'Month').value,
 				+$('#' + p + 'Day').value,
 			];
@@ -3916,7 +3957,7 @@
 			function openDate() {
 				modal(
 					'Date de la campagne',
-					field('Date dans le récit', dateFields('cur', current())),
+					field('Date dans le récit' + (inSecond() ? ' · ' + esc(db.eraInfo.suffix) : ''), dateFields('cur', current())),
 					footer(),
 				);
 				$('#cancel').onclick = close;
@@ -4154,7 +4195,9 @@
 					y = s.year_data;
 				y.leap_days = [];
 				s.settings ??= {};
-				s.settings.year_zero_exists = false;
+				if (d.eraInfo && (!validSuffix(d.eraInfo.suffix) || typeof d.eraInfo.published !== 'boolean'))
+					throw Error('Époque invalide.');
+				s.settings.year_zero_exists = !!d.eraInfo;
 				validate(d);
 				if (!s.seasons) s.seasons = { data: [] };
 				s.seasons.data ??= [];
@@ -4222,11 +4265,19 @@
 				}
 				return d;
 			}
-			let db,
+			let db, sibling = null,
 				loadError = false;
 			try {
-				db = prepare(JSON.parse(localStorage.getItem(KEY)) || clone(seed));
+				const local = JSON.parse(localStorage.getItem(KEY)) || clone(seed);
+				if (local.eraInfo) throw Error('Calendrier principal invalide.');
+				if (local.secondary) {
+					sibling = prepare(local.secondary);
+					if (!sibling.eraInfo || sibling.secondary) throw Error('Calendrier secondaire invalide.');
+					delete local.secondary;
+				}
+				db = prepare(local);
 			} catch {
+				sibling = null;
 				db = prepare(clone(seed));
 				loadError = true;
 			}
@@ -4240,14 +4291,14 @@
 			}
 
 			function yearStart(y) {
-				return (y > 0 ? y - 1 : y) * yl();
+				return (!hasZero() && y > 0 ? y - 1 : y) * yl();
 			}
 
-			// La division entière garde le bon numéro de jour avant l’an 1, même sans année zéro.
+			// La division entière garde le bon numéro de jour pour les années négatives.
 			function dateAt(e) {
 				const len = yl(),
 					q = Math.floor(e / len),
-					y = q >= 0 ? q + 1 : q;
+					y = !hasZero() && q >= 0 ? q + 1 : q;
 				let m = 0,
 					n = mod(e, len);
 				while (n >= ml(y, m)) {
@@ -4271,7 +4322,7 @@
 				try {
 					syncEpoch();
 					if (loadError) throw Error();
-					localStorage.setItem(KEY, JSON.stringify(db));
+					localStorage.setItem(KEY, JSON.stringify(campaign()));
 					$('#saveStatus').textContent = '✓ Local · sur cet appareil';
 					$('#saveStatus').className = 'status';
 				} catch {
@@ -4442,6 +4493,12 @@
 				}
 				activeProfile = k;
 				if (k !== 'mj') unlocked = false;
+				if (inSecond() && !isMJ() && !db.eraInfo.published) {
+					[db, sibling] = [sibling, db];
+					cursor = current();
+					view = 'month';
+					if (!profiles().some(p => id(p) === k)) activeProfile = '';
+				}
 				rememberRole();
 				undo = null;
 				drag = null;
@@ -4638,6 +4695,140 @@
 				else changeRole(k);
 			};
 
+			// db désigne toujours le calendrier affiché. Les vues et les filtres restent locaux.
+			const positions = new Map();
+			const inSecond = () => !!db.eraInfo;
+			const secondCalendar = () => inSecond() ? db : sibling;
+			const yearText = year => year + (inSecond() ? ' ' + db.eraInfo.suffix : '');
+			function validSuffix(value) {
+				return typeof value === 'string' && /^[\p{L}\p{N}][\p{L}\p{M}\p{N}. ’'-]{0,11}$/u.test(value);
+			}
+
+			function campaign() {
+				if (inSecond()) return { ...sibling, secondary: db };
+				return sibling ? { ...db, secondary: sibling } : db;
+			}
+
+			function loadCampaign(data, keepSecond = false) {
+				const { secondary, ...main } = data;
+				const stay = keepSecond && secondary && (isMJ() || secondary.eraInfo.published);
+				db = stay ? secondary : main;
+				sibling = stay ? main : secondary || null;
+			}
+
+			function blankCalendar() {
+				// Seule la structure du monde et la liste initiale des personnages sont reprises.
+				const data = clone(seed);
+				data.name = db.name;
+				for (const part of ['year_data', 'seasons', 'moons'])
+					data.static_data[part] = clone(db.static_data[part]);
+				data.eraInfo = { suffix: 'A.C', published: false };
+				Object.assign(data.dynamic_data, { year: 0, timespan: 0, day: 1, epoch: 0 });
+				data.categories = [];
+				data.events = [];
+				data.chronicles = {
+					version: 2, castVersion: 1, neutralCalendar: true,
+					profiles: clone(profiles()), showMoons: db.chronicles.showMoons,
+				};
+				return prepare(data);
+			}
+
+			function drawTabs() {
+				const bar = $('#contextBar');
+				const side = secondCalendar();
+
+				// Un joueur ne reçoit ni les commandes ni les libellés avant la révélation.
+				if (!isMJ() && !side?.eraInfo.published) {
+					bar.hidden = true;
+					bar.replaceChildren();
+					$('#exportBtn').title = '';
+					$('#importBtn').title = '';
+					return;
+				}
+
+				if (!$('#primaryTab')) {
+					bar.innerHTML = `
+					<button id="primaryTab">Actuel</button>
+					<button id="otherTab">
+						<svg class="ui-icon" id="otherLock" viewBox="0 0 24 24" aria-hidden="true">
+							<rect x="5" y="10" width="14" height="11" rx="3"/>
+							<path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>
+						</svg>
+						<span id="otherLabel"></span>
+					</button>
+					<button id="eraOptions" class="mj" title="Suffixe et visibilité" aria-label="Suffixe et visibilité" hidden>
+						<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+							<path d="M3 7h3m6 0h9M3 17h9m6 0h3"/>
+							<circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/>
+						</svg>
+					</button>
+					`;
+					$('#primaryTab').onclick = () => switchCalendar(false);
+					$('#otherTab').onclick = () => switchCalendar(true);
+					$('#eraOptions').onclick = editEra;
+				}
+				bar.hidden = false;
+				$('#otherLabel').textContent = side?.eraInfo.suffix || 'A.C';
+				$('#otherLock').style.display = side?.eraInfo.published ? 'none' : '';
+				$('#primaryTab').setAttribute('aria-pressed', String(!inSecond()));
+				$('#otherTab').setAttribute('aria-pressed', String(inSecond()));
+				$('#eraOptions').hidden = !isMJ() || !inSecond();
+				$('#otherTab').title = side?.eraInfo.published ? 'Partagé' : 'MJ uniquement';
+				$('#exportBtn').title = 'Exporter · ' + (db.eraInfo?.suffix || 'Actuel');
+				$('#importBtn').title = 'Importer · ' + (db.eraInfo?.suffix || 'Actuel');
+			}
+
+			function switchCalendar(second) {
+				if (second === inSecond() || drag || $('#modal').open) return;
+				if (second && !isMJ() && !sibling?.eraInfo.published) return;
+				const creating = !sibling;
+				if (creating) sibling = blankCalendar();
+				positions.set(inSecond(), { cursor: [...cursor], view });
+				[db, sibling] = [sibling, db];
+				undo = null;
+				clearSearch();
+				clearFilters();
+				$('#toast').classList.add('hidden');
+				if (!isMJ() && activeProfile && !profiles().some(p => id(p) === activeProfile))
+					activeProfile = previousRole();
+				const last = positions.get(second);
+				go(valid(last?.cursor) ? last.cursor : current(), last?.view || 'month');
+				if (creating) save();
+			}
+
+			function editEra() {
+				if (!isMJ() || !inSecond()) return;
+				const { suffix, published } = db.eraInfo;
+				modal(
+					'Calendrier ' + suffix,
+					field('Suffixe des années', '<input id="suffix" maxlength="12" value="' + esc(suffix) + '">') +
+						'<label class="cat"><input type="checkbox" id="publishEra" ' +
+						(published ? 'checked' : '') + '> Visible par les joueurs</label>',
+					footer(),
+				);
+				$('#cancel').onclick = close;
+				$('#confirm').onclick = () => {
+					if (!isMJ() || !inSecond()) return;
+					const name = $('#suffix').value.trim();
+					const visible = $('#publishEra').checked;
+					if (!validSuffix(name)) return err('Suffixe invalide.');
+					function apply() {
+						db.eraInfo = { suffix: name, published: visible };
+						save();
+						close();
+						render();
+					}
+					if (visible && !published) {
+						const count = db.events.filter(e => !secret(e)).length;
+						askReveal(
+							'Révéler « ' + name + ' » ?',
+							'<div>' + count + (count === 1 ? ' événement visible' : ' événements visibles') + '</div>',
+							'Révéler', apply, () => { $('#publishEra').checked = false; },
+						);
+					} else apply();
+				};
+			}
+
 			// Navigation et rendu des vues.
 			const navItems = [
 				['archiveBtn', 'Tous les événements', 'M4 5h16M4 12h16M4 19h16'],
@@ -4663,6 +4854,7 @@
 
 			function render() {
 				profileUI();
+				drawTabs();
 				$('#tip').hidden = true;
 				const [y, m] = cursor,
 					month = view === 'month',
@@ -4675,10 +4867,10 @@
 				$('#campCode').textContent =
 					short(current()) + '  ·  ' + (seasonFor(current()) || 'Mois ' + (current()[1] + 1));
 				$('#heading').textContent = month
-					? months()[m].name + ' ' + y
+					? months()[m].name + ' ' + yearText(y)
 					: archive
 						? 'Tous les événements'
-						: (agenda ? 'Chronologie · ' : 'Année ') + y;
+						: (agenda ? 'Chronologie · ' : 'Année ') + yearText(y);
 				$('#step').hidden = archive;
 				$('#stamp').textContent = month ? short(cursor) : '';
 				$('#bulk').hidden = !archive && !agenda;
@@ -4851,13 +5043,13 @@
 			$('#heading').onclick = () => {
 				modal(
 					'Aller à une date',
-					field('Jour, mois et année', dateFields('jump', cursor)),
+					field('Jour, mois et année' + (inSecond() ? ' · ' + esc(db.eraInfo.suffix) : ''), dateFields('jump', cursor)),
 					footer('Afficher'),
 				);
 				$('#cancel').onclick = close;
 				$('#confirm').onclick = () => {
 					const d = getDate('jump');
-					if (!valid(d)) return err('Date invalide. L’année 0 n’existe pas.');
+					if (!valid(d)) return err('Date invalide.');
 					close();
 					go(d);
 				};
@@ -5601,7 +5793,7 @@
 					week: 'Les jours sont affichés dans cet ordre.',
 					months: 'Nom et durée de chaque mois, en jours.',
 					seasons: 'Choisis le mois et le premier jour de chaque saison.',
-					moons: 'Cycle en jours et décalage de la nouvelle lune depuis le début de l’an 1.',
+					moons: 'Cycle en jours et décalage de la nouvelle lune depuis le début de l’an ' + (inSecond() ? '0.' : '1.'),
 					cats: '« MJ uniquement » masque la catégorie et tous ses événements aux joueurs.',
 					people: 'La couleur du profil est celle de sa pastille. Les contributions restent signées après le retrait du profil.',
 				};
@@ -5678,11 +5870,11 @@
 										`<input id="worldEdit" maxlength="40" value="${esc(d.name)}">`,
 									) +
 									field(
-										'Premier jour de l’an 1',
+										'Premier jour de l’an ' + (inSecond() ? '0' : '1'),
 										`<select id="firstEdit">${opts(y.global_week, +y.first_day - 1)}</select>`,
 									) +
 									(`<label><input type="checkbox" id="continuous" ${y.overflow ? 'checked' : ''}> Continuer la semaine d’un mois à l’autre</label>` +
-										`<small>${y.timespans.length} mois · ${y.timespans.reduce((a, m) => a + +m.length, 0)} jours chaque année. L’an 1 suit l’an −1.</small>`)) +
+										`<small>${y.timespans.length} mois · ${y.timespans.reduce((a, m) => a + +m.length, 0)} jours chaque année.${inSecond() ? '' : ' L’an 1 suit l’an −1.'}</small>`)) +
 							'</div>',
 						footer(),
 					);
@@ -6200,8 +6392,8 @@
 					`<form id="eventForm" class="editor">${e ? `<div class="muted">${badge(owner(e))}${esc(profileName(owner(e)))} ${secret(e) ? ' · 🔒 MJ uniquement' : ''}</div>` : `<div class="muted">${badge(activeProfile)}${esc(profileName(activeProfile))}</div>`}` +
 						`${field('Titre', `<input id="eventName" maxlength="240" placeholder="Que s’est-il passé ?" value="${esc(e?.name || '')}" required>`)}` +
 						`${advanced ? '<div class="notice">À dater · La règle importée sera conservée sans conversion.</div><label class="cat"><input type="checkbox" id="convert"> Convertir en date fixe</label>' : ''}` +
-						`<div class="cols2">${field('Début', dateFields('start', start))}` +
-						`${field('Fin (incluse)', dateFields('end', end))}</div>` +
+						`<div class="cols2">${field(inSecond() ? 'Début · ' + esc(db.eraInfo.suffix) : 'Début', dateFields('start', start))}` +
+						`${field(inSecond() ? 'Fin incluse · ' + esc(db.eraInfo.suffix) : 'Fin (incluse)', dateFields('end', end))}</div>` +
 						`<div class="row"><span id="rangeLength" class="muted"></span>` +
 						`<button type="button" class="ghost tiny" id="sameDay">Même jour</button>` +
 						`<label class="cat"><input type="checkbox" id="annual" ` +
@@ -6554,7 +6746,8 @@
 				a.href = URL.createObjectURL(
 					new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }),
 				);
-				a.download = db.name + '-MJ.json';
+				const tag = inSecond() ? '-' + db.eraInfo.suffix : '';
+				a.download = db.name + tag + '-MJ.json';
 				a.click();
 				setTimeout(() => URL.revokeObjectURL(a.href), 3000);
 			}
@@ -6573,8 +6766,12 @@
 				if (!data?.static_data?.year_data) throw Error('Calendrier introuvable dans le fichier.');
 				const legacyPlayer = /-joueurs(?:\s*\(\d+\))?\.json$/i.test(filename);
 				if (data.thalmorosExport === 'players' || (legacyPlayer && !data.thalmorosExport))
-					throw Error('Copie joueur incomplète. Choisis une sauvegarde MJ.');
+					throw Error('Copie joueur. Choisis un fichier MJ.');
+				if (data.secondary || !!data.eraInfo !== inSecond())
+					throw Error('Choisis le bon onglet.');
 				delete data.thalmorosExport;
+				// Un fichier ne doit jamais pouvoir révéler un calendrier à l’import.
+				if (data.eraInfo) data.eraInfo.published = false;
 
 				// Les dates doivent être lues avec les mois du fichier, puis rendre la main au calendrier actif.
 				const previous = db;
@@ -6588,7 +6785,7 @@
 						eventMode(event);
 						comments(event);
 					}
-					if (room) pack(db, 1);
+					if (room) pack(campaign(), 1);
 					return db;
 				} finally {
 					db = previous;
@@ -6610,12 +6807,9 @@
 						throw Error('Attends la synchronisation avant de réessayer.');
 					if (db !== before) throw Error('La table a changé. Sélectionne à nouveau le fichier.');
 					const data = readBackup(text, file.name);
-					const question = room
-						? 'Remplacer la campagne du groupe, secrets et corbeille compris ?'
-						: 'Remplacer le calendrier local ?';
-					const summary = file.name + ' · ' + data.events.length +
-						(data.events.length === 1 ? ' événement' : ' événements');
-					if (!confirm(question + '\n' + summary)) return;
+					const name = inSecond() ? db.eraInfo.suffix : (sibling ? 'Actuel' : db.name);
+					const action = db.eraInfo?.published ? 'Remplacer et masquer' : 'Remplacer';
+					if (!confirm(action + ' « ' + name + ' » ?\n' + file.name)) return;
 
 					replacing = true;
 					db = data;
@@ -6628,9 +6822,9 @@
 					} else {
 						// setItem laisse l’ancienne valeur intacte si le quota est atteint.
 						try {
-							localStorage.setItem(KEY, JSON.stringify(db));
+							localStorage.setItem(KEY, JSON.stringify(campaign()));
 						} catch {
-							throw Error('Stockage local indisponible. Ancienne copie conservée.');
+							throw Error('Stockage plein ou indisponible. Copie conservée.');
 						}
 						loadError = false;
 						syncStatus('✓ Local · sur cet appareil');
@@ -6642,7 +6836,8 @@
 						db = before;
 						go(previousDate, previousView);
 					}
-					toast('Import refusé · ' + (ex.code === 'size' ? 'Limite de 900 ko dépassée.' : ex.message));
+					const message = ex.code === 'size' ? 'Limite de 900 ko dépassée.' : ex.message;
+					toast(ex instanceof TypeError ? 'Fichier incompatible.' : message);
 				}
 			};
 
@@ -6661,7 +6856,7 @@
 					['Pastille', 'Indique l’auteur de l’événement.'],
 					['Couleur', 'Indique la catégorie ou la couleur personnalisée.'],
 					['Changer de date', 'Clique sur le nom du mois.'],
-					['10/76', '10ᵉ mois de l’an 1176.'],
+					['10/76', '10ᵉ mois de l’an ' + esc(yearText(1176)) + '.'],
 					['Recherche', 'Retrouve les événements, notes et annotations de toutes les années.'],
 					['Lune', 'Survole-la pour connaître sa phase. Clique pour voir le cycle.'],
 				]);
@@ -6671,7 +6866,7 @@
 							['Corbeille', 'Restaure les événements supprimés avec leurs annotations.'],
 							[
 								'Sauvegarde',
-								'Après la partie, garde une copie avec « Exporter » en cas de souci.',
+								'Exporte l’onglet ouvert après la partie, en cas de souci.',
 							],
 						])
 					: '';
@@ -6704,7 +6899,7 @@
 			}
 
 			function personKey() {
-				return prefKey + '.person.' + (room?.cfg.token || 'local');
+				return prefKey + '.person.' + (room?.cfg.token || 'local') + (inSecond() ? '.second' : '');
 			}
 
 			function rememberRole() {
@@ -6827,6 +7022,20 @@ service cloud.firestore {
 			// Les annotations privées peuvent être rattachées à un événement public.
 			function splitTable(doc) {
 				const shared = JSON.parse(doc.payload);
+				const hidden = partition(shared);
+				if (shared.secondary) {
+					if (shared.secondary.eraInfo.published) {
+						hidden.sideSecrets = partition(shared.secondary);
+					} else {
+						// Aucun indice de l’onglet privé dans le document des joueurs.
+						hidden.privateCalendar = shared.secondary;
+						delete shared.secondary;
+					}
+				}
+				return [pack(shared, doc.rev), hidden];
+			}
+
+			function partition(shared) {
 				const hidden = {
 					events: [],
 					bin: [],
@@ -6858,7 +7067,7 @@ service cloud.firestore {
 				}
 				shared.events = separate(shared.events, hidden.events);
 				shared.chronicles.bin = separate(shared.chronicles.bin, hidden.bin);
-				return [pack(shared, doc.rev), hidden];
+				return hidden;
 			}
 
 			// La vue du MJ réunit les deux documents sans modifier la version envoyée aux joueurs.
@@ -6868,6 +7077,14 @@ service cloud.firestore {
 				const d = JSON.parse(common.payload),
 					h = JSON.parse(vault.payload);
 				if (h.table !== token) throw Error('Clé MJ d’une autre table.');
+				rejoin(d, h);
+				if (h.privateCalendar) d.secondary = h.privateCalendar;
+				else if (h.sideSecrets && d.secondary) rejoin(d.secondary, h.sideSecrets);
+				else if (h.sideSecrets || d.secondary) throw Error('Calendrier incomplet.');
+				return pack(d, common.rev);
+			}
+
+			function rejoin(d, h) {
 				const locked = new Set();
 				for (const c of h.categories || []) {
 					c.mjOnly = true;
@@ -6891,7 +7108,6 @@ service cloud.firestore {
 				d.events.push(...h.events);
 				d.chronicles.bin.push(...h.bin);
 				d.chronicles.notes = h.notes;
-				return pack(d, common.rev);
 			}
 
 			// Les modifications des deux documents doivent être validées dans la même transaction.
@@ -6997,12 +7213,17 @@ service cloud.firestore {
 			}
 
 			function checkTable(d) {
+				if (d.secondary) {
+					if (d.eraInfo || !d.secondary.eraInfo || d.secondary.secondary)
+						throw Error('Calendriers incompatibles.');
+					checkTable(d.secondary);
+				}
 				prepare(d);
 				const { year, timespan, day } = d.dynamic_data,
 					y = d.static_data.year_data;
 				if (
 					!Number.isInteger(+year) ||
-					!+year ||
+					(!+year && !d.eraInfo) || year === null || year === '' ||
 					!Number.isInteger(+timespan) ||
 					!Number.isInteger(+day) ||
 					+day < 1 ||
@@ -7073,6 +7294,20 @@ service cloud.firestore {
 			// Comparer la dernière version connue, les changements locaux et la version distante.
 			// Si deux personnes modifient le même champ, garder le brouillon pour éviter une perte.
 			function mergeCalendar(b, m, t) {
+				// Deux auteurs sur deux calendriers ne doivent pas entrer en conflit.
+				const { secondary: old, ...base } = b;
+				const { secondary: mine, ...local } = m;
+				const { secondary: remote, ...server } = t;
+				const result = mergeOne(base, local, server);
+				const side = old && mine && remote
+					? mergeOne(old, mine, remote)
+					: reconcile(old, mine, remote, 'visibilité du calendrier');
+				if (side) result.secondary = clone(side);
+				return result;
+			}
+
+			function mergeOne(b, m, t) {
+				if (same(b, m)) return clone(t);
 				if (same(b, t) || same(m, t)) return checkTable(clone(m));
 				// Refuser une révélation si les événements ont changé pendant le choix du MJ.
 				const revealed = new Set(
@@ -7196,8 +7431,18 @@ service cloud.firestore {
 				const next = unpack(r.latest);
 				r.rev = r.latest.rev;
 				r.shadow = clone(next);
-				if (!same(db, next)) {
-					db = next;
+				if (!same(campaign(), next)) {
+					const wasSecond = inSecond();
+					loadCampaign(next, wasSecond);
+					if (wasSecond && !inSecond()) {
+						activeProfile = previousRole();
+						clearSearch();
+						clearFilters();
+						undo = null;
+						cursor = current();
+						view = 'month';
+						positions.delete(true);
+					}
 					if (!valid(cursor)) cursor = current();
 					if (activeProfile && !profiles().some((p) => id(p) === activeProfile)) {
 						activeProfile = '';
@@ -7221,7 +7466,7 @@ service cloud.firestore {
 				const r = room;
 				if (!r.ready) return;
 				syncEpoch();
-				const next = clone(db);
+				const next = clone(campaign());
 				if (!same(r.shadow, next)) {
 					r.jobs.push({ base: r.shadow, next, replace });
 					r.shadow = next;
@@ -7366,17 +7611,21 @@ service cloud.firestore {
 							if (!doc) throw Error('Aucune campagne à cette adresse.');
 							const initial = unpack(doc);
 							latest(r, doc);
+							if (r.ready && !key && inSecond() && !initial.secondary && r.latest === doc) {
+								drag = null;
+								if ($('#modal').open) close();
+							}
 							if (!r.ready) {
 								clearTimeout(r.wait);
 								r.rev = doc.rev;
 								r.shadow = clone(initial);
-								db = initial;
+								loadCampaign(initial);
 								try {
 									r.jobs = JSON.parse(sessionStorage.getItem(r.stash) || '[]');
 								} catch {}
 								if (r.jobs.length) {
 									r.shadow = r.jobs.at(-1).next;
-									db = clone(r.shadow);
+									loadCampaign(clone(r.shadow));
 								}
 								cursor = current();
 								activeProfile = key ? 'mj' : previousRole();
@@ -7462,7 +7711,7 @@ service cloud.firestore {
 						'Lien de partage',
 						`<input id="url" aria-label="Lien de partage" readonly ` +
 							`value="${esc(invite(room.cfg))}"> <small ` +
-							`class="storage">Stockage utilisé · ${Math.ceil(bytes(JSON.stringify(db)) / 1000)} / 900 ko</small> ${masterOptions} ` +
+							`class="storage">Stockage utilisé · ${Math.ceil(bytes(JSON.stringify(campaign())) / 1000)} / 900 ko</small> ${masterOptions} ` +
 							`${room.watchError ? '<div class="error">' + esc(room.watchError) + '</div><button id="restart">Recharger</button>' : ''}`,
 						footer('Copier le lien'),
 					);
@@ -7526,7 +7775,7 @@ service cloud.firestore {
 					`<div class="tablecard"><strong>${esc(db.name)}</strong>` +
 						`<small>Copie locale · ${db.events.length} événement(s)</small></div> ${hasLast ? '<button id="recent" class="primary">Rejoindre ma dernière table</button>' : ''} ` +
 						`<div>${webSite ? 'Tu as reçu une invitation ? Ouvre le lien complet pour rejoindre le groupe.' : 'Pour jouer à plusieurs, publie le fichier sur GitHub Pages sous le nom index.html. Ouvre le site et importe ta sauvegarde depuis le profil MJ.'}</div> ` +
-						`<small>${isMJ() ? 'Pour créer une table, utilise un projet Firebase dédié avec une base Firestore. Le calendrier actuel sera copié une seule fois.' : 'Le MJ peut créer une table depuis le site.'}</small>`,
+						`<small>${isMJ() ? 'Pour créer une table, utilise un projet Firebase dédié avec une base Firestore. La campagne sera copiée une seule fois.' : 'Le MJ peut créer une table depuis le site.'}</small>`,
 					'<button id="cancel">Fermer</button>' +
 						(isMJ()
 							? '<button class="primary" id="setup">Créer une table</button>'
@@ -7599,7 +7848,7 @@ service cloud.firestore {
 					b.textContent = 'Connexion…';
 					err('');
 					try {
-						const data = pack(checkTable(clone(db)), 1);
+						const data = pack(checkTable(clone(campaign())), 1);
 						const api = await firestore(cfg, key);
 						if (!$('#modal').open || b !== $('#confirm')) return;
 						const doc = await api.change((old) => old || data);

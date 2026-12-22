@@ -2,7 +2,7 @@
 <html lang="fr">
 	<head>
 		<meta charset="utf-8" />
-		<meta name="application-version" content="6.0.1" />
+		<meta name="application-version" content="6.0.2" />
 		<meta name="referrer" content="no-referrer" />
 		<meta name="robots" content="noindex,nofollow" />
 		<meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -5195,11 +5195,9 @@
 						return (
 							`<div class="minimonth"><h3 data-openmonth="${i}" tabindex="0">` +
 							`${esc(m.name)}</h3><div class="minigrid" style="--cols:${n}">` +
-							`${weeks()
-								.map((w) => `<span class="muted">${esc(w.slice(0, 2))}</span>`)
-								.join(
-									'',
-								)}${'<span></span>'.repeat(off)}${Array.from({ length: ml(y, i) }, (_, j) => miniDay(a + j, oc)).join('')}</div></div>`
+							'<span aria-hidden="true"></span>'.repeat(off) +
+							Array.from({ length: ml(y, i) }, (_, day) => miniDay(a + day, oc)).join('') +
+							'</div></div>'
 						);
 					})
 					.join('')}</div>`;

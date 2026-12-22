@@ -2,7 +2,7 @@
 <html lang="fr">
 	<head>
 		<meta charset="utf-8" />
-		<meta name="application-version" content="5.6.1" />
+		<meta name="application-version" content="5.7" />
 		<meta name="referrer" content="no-referrer" />
 		<meta name="robots" content="noindex,nofollow" />
 		<meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -330,12 +330,32 @@
 			.daynum {
 				display: grid;
 				place-items: center;
-				min-width: 24px;
-				height: 24px;
+				flex: none;
+				width: 27px;
+				height: 27px;
+				padding: 0;
 				border-radius: 50%;
-				font-size: 12px;
-				padding: 0 3px;
+				font-size: clamp(14px, 1.11vw, 16px);
+				font-variant-numeric: lining-nums tabular-nums;
+				line-height: 1;
 			}
+			.daynum.long {
+				font-size: 0.72rem;
+			}
+			@media (max-width: 850px) {
+				.daynum.long {
+					font-size: 9px;
+				}
+			}
+
+			/* Aligner les chiffres et les capitales sur leur hauteur visible dans le disque. */
+			.daynum > span,
+			.writer-badge > span {
+				display: block;
+				line-height: 1;
+				text-box: trim-both cap alphabetic;
+			}
+
 			.day.today .daynum {
 				background: var(--accent);
 				color: #231c38;
@@ -1498,16 +1518,50 @@
 			}
 			#find > span {
 				position: absolute;
-				left: 11px;
-				top: 0;
-				font: 26px Georgia;
+				inset: 0 auto 0 11px;
+				display: grid;
+				place-items: center;
 				color: var(--muted);
+				pointer-events: none;
 			}
 			#search {
 				width: 100%;
 				padding: 10px 12px 10px 37px;
 				background: #1b1c2a;
 			}
+			/* Les icônes de commande partagent la même boîte, indépendamment de la police. */
+			.ui-icon {
+				display: block;
+				width: 18px;
+				height: 18px;
+				fill: none;
+				stroke: currentColor;
+				stroke-width: 1.8;
+				stroke-linecap: round;
+				stroke-linejoin: round;
+				pointer-events: none;
+			}
+			#step button,
+			#helpBtn,
+			#closeModal,
+			#revealClose {
+				display: inline-grid;
+				place-items: center;
+				flex: none;
+				padding: 0;
+				line-height: 1;
+			}
+			#closeModal,
+			#revealClose {
+				width: 34px;
+				height: 34px;
+			}
+			#closeModal .ui-icon,
+			#revealClose .ui-icon {
+				width: 16px;
+				height: 16px;
+			}
+
 			#helpBtn {
 				width: 40px;
 				height: 40px;
@@ -1523,8 +1577,8 @@
 				flex-wrap: nowrap;
 			}
 			#step button {
-				font: 24px/1 Georgia;
-				padding: 4px 11px 7px;
+				width: 36px;
+				height: 36px;
 				background: transparent;
 			}
 			#step button:hover {
@@ -1596,11 +1650,6 @@
 			.day:last-child,
 			.day:nth-last-child(2) {
 				border-right: none;
-			}
-			.daynum {
-				font-size: clamp(14px, 1.11vw, 19px);
-				height: 27px;
-				min-width: 27px;
 			}
 			.day.today {
 				background: linear-gradient(135deg, #393150, #252239);
@@ -2159,16 +2208,17 @@
 					padding: 7px 4px 7px 24px;
 				}
 				#find > span {
-					font-size: 20px;
-					left: 5px;
+					left: 6px;
+				}
+				#find > span svg {
+					width: 14px;
 				}
 				#results {
 					right: -30px;
 				}
 				#helpBtn {
-					width: 27px;
+					width: 30px;
 					height: 30px;
-					padding: 0;
 				}
 				#toolbar {
 					gap: 4px;
@@ -2185,7 +2235,8 @@
 					font-size: 11px;
 				}
 				#step button {
-					padding: 1px 7px 4px;
+					width: 29px;
+					height: 29px;
 				}
 				#bulk {
 					padding: 4px;
@@ -2203,9 +2254,9 @@
 					padding: 2px;
 				}
 				.daynum {
-					font-size: 12px;
+					width: 20px;
 					height: 20px;
-					min-width: 20px;
+					font-size: 12px;
 				}
 				.dayhead {
 					height: 21px;
@@ -2308,9 +2359,6 @@
 			}
 			.cfgrow > label {
 				white-space: nowrap;
-			}
-			#find > span {
-				pointer-events: none;
 			}
 			.events-layer {
 				align-content: start;
@@ -2523,7 +2571,7 @@
 				font:
 					750 10px/1 system-ui,
 					sans-serif;
-				letter-spacing: -0.25px;
+				letter-spacing: normal;
 				margin-inline-end: 6px;
 				pointer-events: none;
 				text-transform: none;
@@ -2561,6 +2609,14 @@
 				width: 27px;
 				height: 27px;
 			}
+			#writerIcon {
+				display: flex;
+				align-items: center;
+			}
+			.author-options .writer-badge {
+				margin-inline-end: 7px;
+			}
+
 			.identity .profile-line {
 				display: flex;
 				align-items: center;
@@ -2610,6 +2666,9 @@
 				flex-wrap: wrap;
 			}
 			.author-options button {
+				display: inline-flex;
+				align-items: center;
+				justify-content: center;
 				font-size: 13px;
 				padding: 5px 8px;
 				max-width: 100%;
@@ -2718,6 +2777,8 @@
 				font-size: 12px;
 			}
 			#trashBtn {
+				display: inline-grid;
+				place-items: center;
 				color: #c3b4eb;
 			}
 			#trashBtn svg {
@@ -2852,18 +2913,16 @@
 
 			/* L’aide partage deux colonnes entre toutes les rubriques. */
 			dialog:has(.quickHelp) {
-				width: min(840px, calc(100vw - 20px));
+				width: fit-content;
+				max-width: min(96vw, 748px);
 			}
 			.quickHelp {
-				width: 100%;
+				width: auto;
 				border-collapse: collapse;
-				table-layout: fixed;
+				table-layout: auto;
 				font-size: 14px;
 				line-height: 1.35;
 				text-align: left;
-			}
-			.quickHelp col:first-child {
-				width: 188px;
 			}
 			.quickHelp th,
 			.quickHelp td {
@@ -2875,7 +2934,8 @@
 			.quickHelp th[scope='row'] {
 				font-weight: 600;
 				color: var(--accent);
-				padding-right: 14px;
+				white-space: nowrap;
+				padding-right: 22px;
 			}
 			.quickHelp th[scope='rowgroup'] {
 				padding: 0 7px 6px;
@@ -2907,6 +2967,8 @@
 			}
 			@media (max-width: 680px) {
 				.quickHelp {
+					width: 100%;
+					table-layout: fixed;
 					font-size: 13px;
 				}
 				.quickHelp col:first-child {
@@ -2917,6 +2979,7 @@
 					padding: 5px 3px;
 				}
 				.quickHelp th[scope='row'] {
+					white-space: normal;
 					padding-right: 9px;
 				}
 				.quickHelp th[scope='rowgroup'] {
@@ -2925,6 +2988,14 @@
 			}
 			#modal:has(.quickHelp) .modalbody {
 				display: block;
+			}
+			#modal:has(.quickHelp) .modalhead {
+				position: sticky;
+				top: 0;
+				background: #22212f;
+			}
+			#modalFoot:empty {
+				display: none;
 			}
 			#modal:has(.catPalette) {
 				width: min(462px, calc(100vw - 24px));
@@ -2939,6 +3010,9 @@
 				justify-items: center;
 			}
 			.catPalette .swatch {
+				display: grid;
+				place-items: center;
+				line-height: 1;
 				width: clamp(20px, 6.6vw, 29px);
 				height: auto;
 				aspect-ratio: 1;
@@ -3203,7 +3277,12 @@
 						<button data-view="agenda">Chronologie</button>
 					</div>
 					<div id="find">
-						<span aria-hidden="true">⌕</span>
+						<span aria-hidden="true">
+							<svg class="ui-icon" viewBox="0 0 24 24">
+								<circle cx="10.5" cy="10.5" r="7" />
+								<path d="m16 16 5 5" />
+							</svg>
+						</span>
 						<input
 							id="search"
 							type="search"
@@ -3213,12 +3292,24 @@
 						/>
 						<div id="results" hidden></div>
 					</div>
-					<button id="helpBtn" title="Aide">?</button>
+					<button id="helpBtn" title="Aide" aria-label="Aide rapide">
+						<svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24">
+							<path d="M7.5 8a4.5 4.5 0 1 1 7.3 3.5Q12 13 12 15M12 20v.2" />
+						</svg>
+					</button>
 				</header>
 				<div id="toolbar">
 					<div class="row" id="step">
-						<button id="prev" aria-label="Précédent">‹</button>
-						<button id="next" aria-label="Suivant">›</button>
+						<button id="prev" aria-label="Précédent">
+							<svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24">
+								<path d="m15 6-6 6 6 6" />
+							</svg>
+						</button>
+						<button id="next" aria-label="Suivant">
+							<svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24">
+								<path d="m9 6 6 6-6 6" />
+							</svg>
+						</button>
 					</div>
 					<button id="heading" title="Aller à une date"></button>
 					<span id="stamp"></span>
@@ -3233,7 +3324,11 @@
 		<dialog id="modal" aria-labelledby="modalTitle">
 			<div class="modalhead">
 				<h2 id="modalTitle"></h2>
-				<button class="ghost" id="closeModal" aria-label="Fermer">✕</button>
+				<button class="ghost" id="closeModal" aria-label="Fermer">
+					<svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24">
+						<path d="M5 5l14 14M19 5 5 19" />
+					</svg>
+				</button>
 			</div>
 			<div id="modalBody" class="modalbody"></div>
 			<div id="modalFoot" class="modalfoot"></div>
@@ -4252,9 +4347,9 @@
 					ink +
 					'" aria-label="Auteur · ' +
 					esc(profileName(k)) +
-					'" role="img">' +
+					'" role="img"><span>' +
 					esc(mark) +
-					'</span>'
+					'</span></span>'
 				);
 			}
 
@@ -4488,9 +4583,9 @@
 					$('#sample').innerHTML =
 						'<div><span class="writer-badge" style="--ink:' +
 						colors[ink] +
-						'">' +
+						'"><span>' +
 						esc(mark) +
-						'</span>' +
+						'</span></span>' +
 						esc(name || 'Aperçu de la signature') +
 						'</div>';
 					$$('[data-ink]').forEach((x) => x.classList.toggle('chosen', ink === x.dataset.ink));
@@ -4809,7 +4904,7 @@
 							`<div class="day ${outside ? 'outside' : ''} ${now ? 'today' : ''}" ` +
 							`data-epoch="${e}" tabindex="0" role="button" ` +
 							`aria-label="${esc(dateText(d))}"><div class="dayhead">` +
-							`<span class="daynum">${d[2]}</span>${moonMarks(e)}` +
+							`<span class="daynum${d[2] > 99 ? ' long' : ''}"><span>${d[2]}</span></span>${moonMarks(e)}` +
 							`<button class="addday" aria-label="Ajouter le ${esc(dateText(d))}" tabindex="-1">+</button></div></div>`;
 					}
 					html += `<div class="events-layer">${seg
@@ -5363,7 +5458,8 @@
 				dlg.innerHTML =
 					`<div class="modalhead"><h2 id="revealTitle">` +
 					`${esc(title)}</h2><button class="ghost" id="revealClose" ` +
-					`aria-label="Fermer">✕</button></div> <div id="revealBody" ` +
+					`aria-label="Fermer"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24">` +
+					`<path d="M5 5l14 14M19 5 5 19" /></svg></button></div> <div id="revealBody" ` +
 					`class="modalbody">${body}</div> <div class="modalfoot">` +
 					`<button id="goBack" autofocus>fuck go back ct un missclic</button>` +
 					`<button id="revealOK" class="primary">${esc(action)}</button></div>`;
@@ -6522,16 +6618,15 @@
 							['Corbeille', 'Restaure les événements supprimés avec leurs annotations.'],
 							[
 								'Sauvegarde',
-								'Après chaque partie, clique sur « Exporter » pour garder une copie en cas de problème.',
+								'Après la partie, garde une copie avec « Exporter » en cas de souci.',
 							],
 						])
 					: '';
 				modal(
 					'Aide rapide',
 					`<table class="quickHelp" aria-label="Aide rapide"><colgroup><col><col></colgroup>${actions}${cues}${gm}</table>`,
-					'<button id="cancel">Fermer</button>',
+					'',
 				);
-				$('#cancel').onclick = close;
 			};
 
 			// Synchronisation de la campagne. Le lien du groupe contient uniquement l’accès joueur.
